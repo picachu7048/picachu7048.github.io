@@ -1,0 +1,60 @@
+name: Import existing portfolio
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/import-portfolio.yml]
+permissions:
+  contents: write
+concurrency: portfolio-import
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import and verify unchanged public site
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -e index.html ]]; then
+            echo "Portfolio already imported; no files changed."
+            exit 0
+          fi
+          snapshot=$(mktemp -d)
+          trap 'rm -rf "$snapshot"' EXIT
+          cat > "$snapshot/SHA256SUMS" <<'CHECKSUMS'
+          c9460b8c53d0aa4c4edaeac9e9859305977df468c808a9fd8cafe7486a29de77  app.js
+          4ce7565794da9633dd85f6e7ad0dc49079172f483388e06fabb8ea4a112270be  assets/DMMono_400Regular.woff
+          6c0e8ada4c12de158849693652f052574cdda6c3d7b9077c2507d643075843af  assets/DMSans_400Regular.woff
+          e9a036dd4ac923d646b1b5968f47903a74a43083662fe8bf59218a2d82c11541  assets/DMSans_700Bold.woff
+          e02a4dc7e3859e6d01e6877d58808b54ef9dbdc154723620c0a1919287b49e21  assets/SpaceGrotesk_700Bold.woff
+          2bada5ea45c3c63b7f1ea1f88ce9672c9e4f0c42b2c3b7378949084fe55a3066  assets/dm-mono-license.txt
+          9af36190332437f5ecd09974de43c1f7c77a310a996cdd8ceb25628b458840e1  assets/dm-sans-license.txt
+          9cf07e9b86b548d8ad2f929bbe9a3f9af66003da200c8eb5141219702457b218  assets/mark.svg
+          d0eae1128814b4ac1b3c474e1c20592a979280f16ac9cf88572a1310c6587f31  assets/silhouette.png
+          564ce565c371c5e5bbf286006565a7c9aa55a9f56e7ca58d56e05d649dd61a72  assets/space-grotesk-license.txt
+          1b6eff76b00b62dd97e4c73f8a9bad8e775b7f0c55423ed861b8b09d1a196764  avatar.js
+          64100f5ba07ac009fbb2a218502b18a78b8d0ea4d3125c25a87f8242929ddf20  index.html
+          27756666c0638eac23b89b420f9ec043168ccc1c113703b504a600a36078a400  particles.js
+          46fc6656cc905a98137e54d61189686c496ce8917ea4f18b3b09527cf9eac84d  sculpt.js
+          85d8b1526f41ed0b022c173026dd1899d9d18f7421a8fdbfb3ffa7fa9b8e90e9  style.css
+          CHECKSUMS
+          origin='https://raj-kumar-soc-portfolio.adorablemarch128.chatgpt.site'
+          while read -r hash path; do
+            test ! -e "$path"
+            mkdir -p "$snapshot/$(dirname "$path")"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 "$origin/$path" -o "$snapshot/$path"
+          done < "$snapshot/SHA256SUMS"
+          (cd "$snapshot" && sha256sum -c SHA256SUMS)
+          while read -r hash path; do
+            mkdir -p "$(dirname "$path")"
+            cp "$snapshot/$path" "$path"
+            git add -- "$path"
+          done < "$snapshot/SHA256SUMS"
+          touch .nojekyll
+          git add .nojekyll
+          git diff --cached --stat
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Import existing portfolio without modifying its source'
+          git push origin HEAD:main
